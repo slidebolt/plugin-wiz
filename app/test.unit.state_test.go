@@ -17,11 +17,11 @@ func TestLightStateFromPilot_ColorTempMode(t *testing.T) {
 	if !got.Power {
 		t.Fatal("Power = false, want true")
 	}
-	if got.Brightness != 35 {
-		t.Fatalf("Brightness = %d, want 35", got.Brightness)
+	if got.Brightness != 89 { // 35% of 254
+		t.Fatalf("Brightness = %d, want 89", got.Brightness)
 	}
-	if got.Temperature != 2200 {
-		t.Fatalf("Temperature = %d, want 2200", got.Temperature)
+	if got.Temperature != 455 { // 2200 K in mireds
+		t.Fatalf("Temperature = %d, want 455", got.Temperature)
 	}
 	if got.ColorMode != "color_temp" {
 		t.Fatalf("ColorMode = %q, want color_temp", got.ColorMode)
@@ -44,8 +44,8 @@ func TestLightStateFromPilot_RGBModeOverridesTemp(t *testing.T) {
 	if !reflect.DeepEqual(got.RGB, []int{255, 128, 64}) {
 		t.Fatalf("RGB = %v, want [255 128 64]", got.RGB)
 	}
-	if got.Temperature != 2700 {
-		t.Fatalf("Temperature = %d, want 2700", got.Temperature)
+	if got.Temperature != 370 { // 2700 K in mireds
+		t.Fatalf("Temperature = %d, want 370", got.Temperature)
 	}
 }
 
@@ -129,5 +129,28 @@ func TestHSToRGB(t *testing.T) {
 				t.Fatalf("hsToRGB(%v, %v) = %v, want %v", tt.hue, tt.saturation, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestWizDimming_MapsDomainBrightnessToPercent(t *testing.T) {
+	cases := map[int]int{0: 10, 1: 10, 25: 10, 26: 10, 127: 50, 194: 76, 254: 100, 300: 100}
+	for in, want := range cases {
+		if got := wizDimming(in); got != want {
+			t.Errorf("wizDimming(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestBrightnessFromWiz_RoundTrips(t *testing.T) {
+	cases := map[float64]int{10: 25, 50: 127, 100: 254}
+	for in, want := range cases {
+		if got := brightnessFromWiz(in); got != want {
+			t.Errorf("brightnessFromWiz(%v) = %d, want %d", in, got, want)
+		}
+	}
+	for _, b := range []int{25, 127, 254} {
+		if got := brightnessFromWiz(float64(wizDimming(b))); got != b {
+			t.Errorf("round trip %d -> %d", b, got)
+		}
 	}
 }

@@ -137,7 +137,7 @@ func (a *App) discoverAndRegister() error {
 		a.seen[deviceID] = struct{}{}
 		a.mu.Unlock()
 
-		state := domain.Light{Power: false, Brightness: 100}
+		state := domain.Light{Power: false, Brightness: 254}
 		var sceneID int
 		if dev.GetPilot != nil {
 			state = lightStateFromPilot(dev.GetPilot)
@@ -236,7 +236,7 @@ func (a *App) handleCommand(addr messenger.Address, cmd any) {
 	case domain.LightTurnOff:
 		a.setPilotAndSave(addr, entity, ip, map[string]any{"state": false}, func(s *domain.Light) { s.Power = false })
 	case domain.LightSetBrightness:
-		a.setPilotAndSave(addr, entity, ip, map[string]any{"state": true, "dimming": c.Brightness}, func(s *domain.Light) {
+		a.setPilotAndSave(addr, entity, ip, map[string]any{"state": true, "dimming": wizDimming(c.Brightness)}, func(s *domain.Light) {
 			s.Power = true
 			s.Brightness = c.Brightness
 		})
@@ -244,11 +244,11 @@ func (a *App) handleCommand(addr messenger.Address, cmd any) {
 		kelvin := 1000000 / c.Mireds
 		payload := map[string]any{"state": true, "temp": kelvin}
 		if c.Brightness > 0 {
-			payload["dimming"] = c.Brightness
+			payload["dimming"] = wizDimming(c.Brightness)
 		}
 		a.setPilotAndSave(addr, entity, ip, payload, func(s *domain.Light) {
 			s.Power = true
-			s.Temperature = kelvin
+			s.Temperature = c.Mireds
 			s.ColorMode = "color_temp"
 			s.RGB = nil
 			if c.Brightness > 0 {
@@ -258,7 +258,7 @@ func (a *App) handleCommand(addr messenger.Address, cmd any) {
 	case domain.LightSetRGB:
 		payload := map[string]any{"state": true, "r": c.R, "g": c.G, "b": c.B}
 		if c.Brightness > 0 {
-			payload["dimming"] = c.Brightness
+			payload["dimming"] = wizDimming(c.Brightness)
 		}
 		a.setPilotAndSave(addr, entity, ip, payload, func(s *domain.Light) {
 			s.Power = true
@@ -272,7 +272,7 @@ func (a *App) handleCommand(addr messenger.Address, cmd any) {
 		r, g, b := hsToRGB(c.Hue, c.Saturation)
 		payload := map[string]any{"state": true, "r": r, "g": g, "b": b}
 		if c.Brightness > 0 {
-			payload["dimming"] = c.Brightness
+			payload["dimming"] = wizDimming(c.Brightness)
 		}
 		a.setPilotAndSave(addr, entity, ip, payload, func(s *domain.Light) {
 			s.Power = true
@@ -316,15 +316,15 @@ func (a *App) updateLightState(entity domain.Entity, mutate func(*domain.Light))
 }
 
 func lightStateFromPilot(pilot map[string]any) domain.Light {
-	state := domain.Light{Power: false, Brightness: 100}
+	state := domain.Light{Power: false, Brightness: 254}
 	if power, ok := pilot["state"].(bool); ok {
 		state.Power = power
 	}
 	if dimming, ok := pilot["dimming"].(float64); ok {
-		state.Brightness = int(dimming)
+		state.Brightness = brightnessFromWiz(dimming)
 	}
-	if temp, ok := pilot["temp"].(float64); ok {
-		state.Temperature = int(temp)
+	if temp, ok := pilot["temp"].(float64); ok && temp > 0 {
+		state.Temperature = int(math.Round(1000000 / temp))
 		state.ColorMode = "color_temp"
 	}
 	if r, ok := pilot["r"].(float64); ok {
@@ -372,4 +372,30 @@ func hsToRGB(hue, saturation float64) (int, int, int) {
 	}
 
 	return int(math.Round((r1 + m) * 255)), int(math.Round((g1 + m) * 255)), int(math.Round((b1 + m) * 255))
+}
+
+// WiZ "dimming" is a percentage from 10 to 100; domain brightness is 0-254.
+
+// wizDimming converts a domain brightness (0-254) to WiZ dimming (10-100).
+func wizDimming(brightness int) int {
+	d := int(math.Round(float64(brightness) * 100 / 254))
+	if d < 10 {
+		return 10
+	}
+	if d > 100 {
+		return 100
+	}
+	return d
+}
+
+// brightnessFromWiz converts WiZ dimming (10-100) to a domain brightness (0-254).
+func brightnessFromWiz(dimming float64) int {
+	b := int(math.Round(dimming * 254 / 100))
+	if b < 0 {
+		return 0
+	}
+	if b > 254 {
+		return 254
+	}
+	return b
 }
